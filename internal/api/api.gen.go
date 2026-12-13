@@ -64,8 +64,13 @@ func (e ErrorCode) Valid() bool {
 type AuthResponse struct {
 	// Token JWT; send as `Authorization: Bearer <token>`.
 	Token string `json:"token"`
-	User  User   `json:"user"`
+
+	// User A user as seen by themselves, including private fields.
+	User User `json:"user"`
 }
+
+// Email At most 254 characters. Stored lowercased; must be unique regardless of case.
+type Email = string
 
 // Error defines model for Error.
 type Error struct {
@@ -91,23 +96,39 @@ type LoginRequest struct {
 	Password string `json:"password"`
 }
 
+// Name 1 to 100 characters after trimming surrounding spaces.
+type Name = string
+
 // Profile defines model for Profile.
 type Profile struct {
-	// Email Stored lowercased; must be unique.
-	Email string `json:"email"`
-	Name  string `json:"name"`
+	// Email At most 254 characters. Stored lowercased; must be unique regardless of case.
+	Email Email `json:"email"`
+
+	// Name 1 to 100 characters after trimming surrounding spaces.
+	Name Name `json:"name"`
+}
+
+// PublicUser A user as seen by other users. Has no email or other private fields.
+type PublicUser struct {
+	CreatedAt time.Time `json:"created_at"`
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
 }
 
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
-	Email string `json:"email"`
-	Name  string `json:"name"`
+	// Email At most 254 characters. Stored lowercased; must be unique regardless of case.
+	Email Email `json:"email"`
 
-	// Password 8 to 72 bytes (bcrypt's limit).
+	// Name 1 to 100 characters after trimming surrounding spaces.
+	Name Name `json:"name"`
+
+	// Password At least 8 characters and at most 72 bytes in UTF-8 (bcrypt's limit),
+	// so a password with multi-byte characters may be rejected below 72 characters.
 	Password string `json:"password"`
 }
 
-// User defines model for User.
+// User A user as seen by themselves, including private fields.
 type User struct {
 	CreatedAt time.Time `json:"created_at"`
 	Email     string    `json:"email"`
@@ -118,7 +139,7 @@ type User struct {
 
 // UserList defines model for UserList.
 type UserList struct {
-	Users []User `json:"users"`
+	Users []PublicUser `json:"users"`
 }
 
 // bearerAuthContextKey is the context key for bearerAuth security scheme
@@ -848,7 +869,7 @@ type GetUserResponseObject interface {
 	VisitGetUserResponse(w http.ResponseWriter) error
 }
 
-type GetUser200JSONResponse User
+type GetUser200JSONResponse PublicUser
 
 func (response GetUser200JSONResponse) VisitGetUserResponse(w http.ResponseWriter) error {
 

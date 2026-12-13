@@ -84,10 +84,19 @@ func TestAPI(t *testing.T) {
 	fail("POST", "/api/v1/auth/register", "", alice, http.StatusConflict, api.ErrorCodeEmailTaken)
 	fail("POST", "/api/v1/auth/register", "", map[string]string{"name": "B", "email": "nope", "password": "12345678"}, http.StatusUnprocessableEntity, api.ErrorCodeValidationFailed)
 	fail("POST", "/api/v1/auth/register", "", map[string]string{"name": "B", "email": "b@example.com", "password": "short"}, http.StatusUnprocessableEntity, api.ErrorCodeValidationFailed)
+	fail("POST", "/api/v1/auth/register", "", map[string]string{"name": "B", "email": "b@example.com", "password": "ééééééé"}, http.StatusUnprocessableEntity, api.ErrorCodeValidationFailed) // 14 bytes but 7 characters
+	fail("POST", "/api/v1/auth/register", "", map[string]string{"name": strings.Repeat("n", 101), "email": "b@example.com", "password": "12345678"}, http.StatusUnprocessableEntity, api.ErrorCodeValidationFailed)
+	fail("POST", "/api/v1/auth/register", "", map[string]string{"name": "B", "email": strings.Repeat("b", 250) + "@example.com", "password": "12345678"}, http.StatusUnprocessableEntity, api.ErrorCodeValidationFailed)
 	fail("POST", "/api/v1/auth/register", "", "not an object", http.StatusBadRequest, api.ErrorCodeInvalidRequest)
 	fail("POST", "/api/v1/auth/login", "", map[string]string{"email": "alice@example.com", "password": "wrong password"}, http.StatusUnauthorized, api.ErrorCodeInvalidCredentials)
 	fail("POST", "/api/v1/auth/login", "", map[string]string{"email": "ghost@example.com", "password": "whatever1"}, http.StatusUnauthorized, api.ErrorCodeInvalidCredentials)
 	call("POST", "/api/v1/auth/login", "", map[string]string{"email": "alice@example.com", "password": "correct horse"}, http.StatusOK)
+
+	// The database itself rejects an email that differs only by case.
+	_, err = pool.Exec(ctx, "INSERT INTO users (name, email, password_hash) VALUES ('X', 'ALICE@example.com', 'x')")
+	if !db.IsUniqueViolation(err) {
+		t.Fatalf("insert of a case-variant email: err = %v, want a unique violation", err)
+	}
 
 	// Protected routes reject missing, forged and expired tokens.
 	forged, _ := (&Server{cfg: config.Config{JWTSecret: strings.Repeat("x", 32), JWTTTL: time.Hour}}).issueToken(1)
@@ -100,11 +109,14 @@ func TestAPI(t *testing.T) {
 	if me := call("GET", "/api/v1/users/me", token, nil, http.StatusOK); me["name"] != "Alice" {
 		t.Fatalf("GET /users/me = %v", me)
 	}
-	call("GET", "/api/v1/users/1", token, nil, http.StatusOK)
+	// Other users' profiles never include an email.
+	if u := call("GET", "/api/v1/users/1", token, nil, http.StatusOK); u["name"] != "Alice" || u["email"] != nil {
+		t.Fatalf("GET /users/1 = %v", u)
+	}
 	fail("GET", "/api/v1/users/999", token, nil, http.StatusNotFound, api.ErrorCodeNotFound)
 	fail("GET", "/api/v1/users/abc", token, nil, http.StatusBadRequest, api.ErrorCodeInvalidRequest)
 	fail("GET", "/api/v1/users?limit=500", token, nil, http.StatusBadRequest, api.ErrorCodeInvalidRequest)
-	if list := call("GET", "/api/v1/users", token, nil, http.StatusOK); len(list["users"].([]any)) != 1 {
+	if list := call("GET", "/api/v1/users", token, nil, http.StatusOK)["users"].([]any); len(list) != 1 || list[0].(map[string]any)["email"] != nil {
 		t.Fatalf("GET /users = %v", list)
 	}
 	if upd := call("PUT", "/api/v1/users/me", token, map[string]string{"name": "Alice B", "email": "alice@example.com"}, http.StatusOK); upd["name"] != "Alice B" {
