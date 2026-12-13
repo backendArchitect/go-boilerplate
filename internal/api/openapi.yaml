@@ -63,6 +63,7 @@ paths:
       operationId: listUsers
       tags: [users]
       summary: List users, oldest first
+      description: Returns public profiles only; emails are never listed.
       parameters:
         - name: limit
           in: query
@@ -125,6 +126,7 @@ paths:
       operationId: getUser
       tags: [users]
       summary: Get a user by ID
+      description: Returns the public profile; the email is only visible to its owner via `/users/me`.
       parameters:
         - name: id
           in: path
@@ -132,10 +134,10 @@ paths:
           schema: { type: integer, format: int64 }
       responses:
         "200":
-          description: The user
+          description: The user's public profile
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/User" }
+              schema: { $ref: "#/components/schemas/PublicUser" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -184,6 +186,7 @@ components:
 
     User:
       type: object
+      description: A user as seen by themselves, including private fields.
       required: [id, name, email, created_at, updated_at]
       properties:
         id: { type: integer, format: int64 }
@@ -192,35 +195,55 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
+    PublicUser:
+      type: object
+      description: A user as seen by other users. Has no email or other private fields.
+      required: [id, name, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+
     UserList:
       type: object
       required: [users]
       properties:
         users:
           type: array
-          items: { $ref: "#/components/schemas/User" }
+          items: { $ref: "#/components/schemas/PublicUser" }
 
     Profile:
       type: object
       required: [name, email]
       properties:
-        name: { type: string, minLength: 1 }
-        email:
-          type: string
-          format: email
-          description: Stored lowercased; must be unique.
+        name: { $ref: "#/components/schemas/Name" }
+        email: { $ref: "#/components/schemas/Email" }
+
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: 1 to 100 characters after trimming surrounding spaces.
+
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+      description: At most 254 characters. Stored lowercased; must be unique regardless of case.
 
     RegisterRequest:
       type: object
       required: [name, email, password]
       properties:
-        name: { type: string, minLength: 1 }
-        email: { type: string, format: email }
+        name: { $ref: "#/components/schemas/Name" }
+        email: { $ref: "#/components/schemas/Email" }
         password:
           type: string
           minLength: 8
           maxLength: 72
-          description: 8 to 72 bytes (bcrypt's limit).
+          description: |
+            At least 8 characters and at most 72 bytes in UTF-8 (bcrypt's limit),
+            so a password with multi-byte characters may be rejected below 72 characters.
 
     LoginRequest:
       type: object

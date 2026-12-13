@@ -8,10 +8,15 @@ import (
 	"github.com/backendArchitect/go-boilerplate/internal/db"
 )
 
-// toUser converts a database row to its API shape. Keeping the two separate
-// means columns like password_hash can never leak into a response.
+// toUser converts a database row to the shape its owner sees. Keeping the two
+// separate means columns like password_hash can never leak into a response.
 func toUser(u db.User) api.User {
 	return api.User{ID: u.ID, Name: u.Name, Email: u.Email, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
+}
+
+// toPublicUser converts a database row to the shape other users see: no email.
+func toPublicUser(u db.User) api.PublicUser {
+	return api.PublicUser{ID: u.ID, Name: u.Name, CreatedAt: u.CreatedAt}
 }
 
 func (s *Server) ListUsers(ctx context.Context, req api.ListUsersRequestObject) (api.ListUsersResponseObject, error) {
@@ -29,9 +34,9 @@ func (s *Server) ListUsers(ctx context.Context, req api.ListUsersRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	users := make([]api.User, len(rows))
+	users := make([]api.PublicUser, len(rows))
 	for i, u := range rows {
-		users[i] = toUser(u)
+		users[i] = toPublicUser(u)
 	}
 	return api.ListUsers200JSONResponse{Users: users}, nil
 }
@@ -41,7 +46,7 @@ func (s *Server) GetUser(ctx context.Context, req api.GetUserRequestObject) (api
 	if err != nil {
 		return nil, err
 	}
-	return api.GetUser200JSONResponse(toUser(user)), nil
+	return api.GetUser200JSONResponse(toPublicUser(user)), nil
 }
 
 func (s *Server) GetMe(ctx context.Context, _ api.GetMeRequestObject) (api.GetMeResponseObject, error) {

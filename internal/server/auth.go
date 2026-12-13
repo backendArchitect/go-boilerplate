@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
@@ -23,12 +24,22 @@ var (
 	errInvalidCredentials = errorf(api.ErrorCodeInvalidCredentials, "invalid email or password")
 )
 
+// Length limits from the Name and Email schemas in openapi.yaml. The
+// generated server does not enforce schema constraints, so handlers do.
+const (
+	maxNameLen  = 100 // characters
+	maxEmailLen = 254 // characters
+)
+
 // normalizeProfile trims the name and lowercases the email, then validates both.
 func normalizeProfile(name, email string) (string, string, error) {
 	name = strings.TrimSpace(name)
 	email = strings.ToLower(strings.TrimSpace(email))
-	if name == "" {
-		return "", "", errorf(api.ErrorCodeValidationFailed, "name is required")
+	if n := utf8.RuneCountInString(name); n == 0 || n > maxNameLen {
+		return "", "", errorf(api.ErrorCodeValidationFailed, "name must be 1 to %d characters", maxNameLen)
+	}
+	if utf8.RuneCountInString(email) > maxEmailLen {
+		return "", "", errorf(api.ErrorCodeValidationFailed, "email must be at most %d characters", maxEmailLen)
 	}
 	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
 		return "", "", errorf(api.ErrorCodeValidationFailed, "a valid email is required")
@@ -41,9 +52,10 @@ func (s *Server) Register(ctx context.Context, req api.RegisterRequestObject) (a
 	if err != nil {
 		return nil, err
 	}
-	// bcrypt only uses the first 72 bytes, so longer passwords are rejected.
-	if n := len(req.Body.Password); n < 8 || n > 72 {
-		return nil, errorf(api.ErrorCodeValidationFailed, "password must be 8 to 72 bytes")
+	// At least 8 characters, as the spec's minLength counts them. At most 72
+	// bytes, because bcrypt ignores the rest.
+	if utf8.RuneCountInString(req.Body.Password) < 8 || len(req.Body.Password) > 72 {
+		return nil, errorf(api.ErrorCodeValidationFailed, "password must be at least 8 characters and at most 72 bytes")
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Body.Password), bcrypt.DefaultCost)
